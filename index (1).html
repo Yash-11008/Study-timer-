@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Study Timer</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1e1e2f">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', Roboto, sans-serif;
+    background: linear-gradient(160deg, #1e1e2f, #2b2b45);
+    color: #f0f0f5;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .card {
+    background: #292942;
+    border-radius: 20px;
+    padding: 30px 25px;
+    width: 100%;
+    max-width: 380px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+    text-align: center;
+  }
+  h1 { font-size: 1.4rem; margin-bottom: 6px; }
+  .mode-label {
+    font-size: 0.9rem;
+    color: #a3a3c2;
+    margin-bottom: 20px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .timer-display {
+    font-size: 3.6rem;
+    font-weight: 700;
+    margin: 20px 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .progress-ring { margin: 10px auto 20px; }
+  .controls {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    margin-top: 10px;
+    flex-wrap: wrap;
+  }
+  button {
+    border: none;
+    outline: none;
+    padding: 12px 20px;
+    border-radius: 12px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+  }
+  button:active { transform: scale(0.95); }
+  .btn-start { background: #4caf50; color: white; }
+  .btn-pause { background: #ff9800; color: white; }
+  .btn-reset { background: #555577; color: white; }
+  .mode-switch {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    margin: 20px 0 5px;
+    flex-wrap: wrap;
+  }
+  .mode-btn {
+    background: #1e1e2f;
+    color: #c7c7e0;
+    padding: 8px 14px;
+    border-radius: 20px;
+    font-size: 0.8rem;
+  }
+  .mode-btn.active { background: #6c63ff; color: white; }
+  .settings {
+    margin-top: 20px;
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .settings label {
+    font-size: 0.75rem;
+    color: #a3a3c2;
+    display: block;
+    margin-bottom: 4px;
+  }
+  .settings input {
+    width: 60px;
+    padding: 6px;
+    border-radius: 8px;
+    border: none;
+    text-align: center;
+    font-size: 0.9rem;
+  }
+  .stats {
+    margin-top: 25px;
+    font-size: 0.85rem;
+    color: #a3a3c2;
+  }
+  .stats span { color: #6c63ff; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h1>📚 Study Timer</h1>
+  <div class="mode-label" id="modeLabel">Focus Session</div>
+
+  <div class="timer-display" id="display">25:00</div>
+
+  <div class="controls">
+    <button class="btn-start" id="startBtn">Start</button>
+    <button class="btn-pause" id="pauseBtn">Pause</button>
+    <button class="btn-reset" id="resetBtn">Reset</button>
+  </div>
+
+  <div class="mode-switch">
+    <div class="mode-btn active" data-mode="focus">Focus</div>
+    <div class="mode-btn" data-mode="short">Short Break</div>
+    <div class="mode-btn" data-mode="long">Long Break</div>
+  </div>
+
+  <div class="settings">
+    <div>
+      <label>Focus (min)</label>
+      <input type="number" id="focusInput" value="25" min="1">
+    </div>
+    <div>
+      <label>Short (min)</label>
+      <input type="number" id="shortInput" value="5" min="1">
+    </div>
+    <div>
+      <label>Long (min)</label>
+      <input type="number" id="longInput" value="15" min="1">
+    </div>
+  </div>
+
+  <div class="stats">
+    Sessions completed today: <span id="sessionCount">0</span>
+  </div>
+</div>
+
+<audio id="alarm" src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=" preload="auto"></audio>
+
+<script>
+  const display = document.getElementById('display');
+  const modeLabel = document.getElementById('modeLabel');
+  const startBtn = document.getElementById('startBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const sessionCountEl = document.getElementById('sessionCount');
+  const alarm = document.getElementById('alarm');
+
+  const focusInput = document.getElementById('focusInput');
+  const shortInput = document.getElementById('shortInput');
+  const longInput = document.getElementById('longInput');
+
+  let mode = 'focus';
+  let totalSeconds = parseInt(focusInput.value) * 60;
+  let remaining = totalSeconds;
+  let timerId = null;
+  let sessionCount = parseInt(localStorage.getItem('sessionCount') || '0');
+  sessionCountEl.textContent = sessionCount;
+
+  function formatTime(sec) {
+    const m = Math.floor(sec / 60).toString().padStart(2, '0');
+    const s = (sec % 60).toString().padStart(2, '0');
+    return m + ':' + s;
+  }
+
+  function updateDisplay() {
+    display.textContent = formatTime(remaining);
+    document.title = formatTime(remaining) + ' - Study Timer';
+  }
+
+  function getModeMinutes(m) {
+    if (m === 'focus') return parseInt(focusInput.value) || 25;
+    if (m === 'short') return parseInt(shortInput.value) || 5;
+    if (m === 'long') return parseInt(longInput.value) || 15;
+  }
+
+  function setMode(newMode) {
+    mode = newMode;
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.mode === newMode);
+    });
+    modeLabel.textContent = newMode === 'focus' ? 'Focus Session' :
+                             newMode === 'short' ? 'Short Break' : 'Long Break';
+    clearInterval(timerId);
+    timerId = null;
+    remaining = getModeMinutes(newMode) * 60;
+    updateDisplay();
+  }
+
+  document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => setMode(btn.dataset.mode));
+  });
+
+  startBtn.addEventListener('click', () => {
+    if (timerId) return;
+    timerId = setInterval(() => {
+      remaining--;
+      updateDisplay();
+      if (remaining <= 0) {
+        clearInterval(timerId);
+        timerId = null;
+        alarm.play().catch(()=>{});
+        if (mode === 'focus') {
+          sessionCount++;
+          localStorage.setItem('sessionCount', sessionCount);
+          sessionCountEl.textContent = sessionCount;
+          alert('Focus session complete! Time for a break.');
+        } else {
+          alert('Break over! Back to focus.');
+        }
+      }
+    }, 1000);
+  });
+
+  pauseBtn.addEventListener('click', () => {
+    clearInterval(timerId);
+    timerId = null;
+  });
+
+  resetBtn.addEventListener('click', () => {
+    clearInterval(timerId);
+    timerId = null;
+    remaining = getModeMinutes(mode) * 60;
+    updateDisplay();
+  });
+
+  [focusInput, shortInput, longInput].forEach(input => {
+    input.addEventListener('change', () => {
+      if (!timerId) {
+        remaining = getModeMinutes(mode) * 60;
+        updateDisplay();
+      }
+    });
+  });
+
+  updateDisplay();
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(err => {
+        console.log('Service worker registration failed:', err);
+      });
+    });
+  }
+</script>
+
+</body>
+</html>
